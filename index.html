@@ -651,6 +651,7 @@
                     <button class="filter-pill"        id="fp-momentum"  onclick="selectFilter('momentum')">🚀 Momentum</button>
                     <button class="filter-pill"        id="fp-community" onclick="selectFilter('community')">🔥 Community</button>
                     <button class="filter-pill"        id="fp-putplays"  onclick="selectFilter('putplays')">📉 Put Plays</button>
+            <button class="filter-pill" id="fp-congress" onclick="selectFilter('congress')">🏛️ Congress</button>
                 </div>
                 <!-- Cost tier row — shown only for calls/puts/momentum/putplays -->
                 <div class="tier-row" id="costTierRow">
@@ -1347,6 +1348,7 @@ const FILTER_META = {
     momentum:  { scanLabel:'Scan Momentum',   type:'discover',  key:'momentum',  sectionLabel:'🚀 Momentum Movers — High Upside Right Now' },
     community: { scanLabel:'Scan Community',  type:'discover',  key:'community', sectionLabel:'🔥 Community Favorites — What People Are Buying' },
     putplays:  { scanLabel:'Scan Put Plays',  type:'discover',  key:'putplays',  sectionLabel:'📉 Put Plays — Companies Showing Weakness' },
+    congress: { scanLabel:'Scan Congress Trades', type:'congress', key:'congress', sectionLabel:'🏛️ Congress Trades — Smart Money' },
 };
 
 const DISCOVER_CATS = [
@@ -3409,6 +3411,7 @@ function selectFilter(key){
     const meta=FILTER_META[key];
     const lbl=document.getElementById('scanBtnLabel');
     if(lbl) lbl.textContent=meta.scanLabel;
+    if(key==='congress'){ runCongressScan(); return; }
     if(filterCache[key]){
         renderFilterResult(key, filterCache[key]);
     } else {
@@ -4751,6 +4754,102 @@ function switchFlowTab(key){
     document.querySelectorAll('.flow-panel').forEach(p=>p.classList.remove('active'));
     document.getElementById('ftb-'+key).classList.add('active');
     document.getElementById('fpanel-'+key).classList.add('active');
+}
+
+
+async function runCongressScan() {
+    document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+    const fp = document.getElementById('fp-congress');
+    if (fp) fp.classList.add('active');
+
+    const container = document.getElementById('ideasOutput');
+    container.innerHTML = '<div style="padding:20px;color:var(--muted);text-align:center">🏛️ Loading Congress trades...</div>';
+
+    try {
+        const res = await fetch('/api/congress');
+        if (!res.ok) throw new Error('API error ' + res.status);
+        const data = await res.json();
+        const allTrades = data.trades || data || [];
+
+        const trades = allTrades.filter(t =>
+            t.type && t.type.toLowerCase().includes('purchase')
+        ).slice(0, 9);
+
+        if (!trades.length) {
+            container.innerHTML = '<div style="padding:20px;color:var(--muted);text-align:center">No recent Congress purchase trades found.</div>';
+            return;
+        }
+
+        container.innerHTML = `<div class="d-cat-label" style="margin-bottom:12px">🏛️ Congress Trades — Smart Money (${trades.length})</div>`;
+
+        for (let i = 0; i < trades.length; i += 3) {
+            const batch = trades.slice(i, i + 3);
+            await Promise.all(batch.map(async (t) => {
+                const ticker      = (t.ticker || '???').toUpperCase();
+                const member      = t.member || 'Congress Member';
+                const chamber     = t.chamber || 'House';
+                const amount      = t.amount || '';
+                const tradeDate   = t.trade_date || '';
+                const chamberClass = chamber.toLowerCase().includes('senate') ? 'ct-senate' : 'ct-house';
+                const uid = 'ct-' + ticker + '-' + i + '-' + Math.random().toString(36).slice(2, 6);
+
+                const card = document.createElement('div');
+                card.id = uid;
+                card.className = 'ct-card buy';
+                card.innerHTML = `
+                    <div class="ct-top">
+                        <div><span class="ct-member">${member}</span><span class="ct-chamber ${chamberClass}">${chamber}</span></div>
+                        <span class="ct-ticker">${ticker}</span>
+                    </div>
+                    <div class="ct-meta">
+                        <span class="ct-type ct-buy-badge">PURCHASE</span>
+                        ${amount ? '<span>' + amount + '</span>' : ''}
+                        ${tradeDate ? '<span>' + tradeDate + '</span>' : ''}
+                    </div>
+                    <div class="ct-ai" style="color:var(--muted);font-style:italic">Analyzing trade...</div>
+                `;
+                container.appendChild(card);
+
+                const prompt = `A U.S. Congress member made a stock purchase. Analyze it.
+
+Member: ${member}
+Chamber: ${chamber}
+Ticker: ${ticker}
+Amount: ${amount}
+Trade Date: ${tradeDate}
+
+Return ONLY a valid JSON object with these exact keys:
+{
+  "congressReason": "1-2 sentences: why this Congress member likely bought this stock (committee, upcoming legislation, sector expertise, political alignment)",
+  "tradeThesis": "1-2 sentences: why this is compelling for a retail investor to follow (momentum, catalyst, smart money signal)",
+  "keyRisk": "1 sentence: main risk for a retail investor following this trade"
+}`;
+
+                try {
+                    const aiRaw = await callClaude(prompt, 320);
+                    const jsonMatch = aiRaw.match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        const ai = JSON.parse(jsonMatch[0]);
+                        const el = document.getElementById(uid);
+                        if (el) {
+                            el.querySelector('.ct-ai').innerHTML = `
+                                <div style="margin-bottom:5px"><strong>🏛️ Why Congress:</strong> ${ai.congressReason || '—'}</div>
+                                <div style="margin-bottom:5px"><strong>📈 Trade Thesis:</strong> ${ai.tradeThesis || '—'}</div>
+                                <div style="color:var(--red)"><strong>⚠️ Risk:</strong> ${ai.keyRisk || '—'}</div>
+                            `;
+                        }
+                    }
+                } catch (aiErr) {
+                    const el = document.getElementById(uid);
+                    if (el) el.querySelector('.ct-ai').textContent = 'AI analysis unavailable.';
+                }
+            }));
+
+            if (i + 3 < trades.length) await new Promise(r => setTimeout(r, 300));
+        }
+    } catch (err) {
+        container.innerHTML = `<div style="padding:20px;color:var(--red)">Failed to load Congress trades: ${err.message}</div>`;
+    }
 }
 
 async function loadCongressTrades(){
