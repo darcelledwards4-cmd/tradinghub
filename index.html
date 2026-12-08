@@ -2050,6 +2050,14 @@ async function _runEnrichQueue(){
     _enrichRunning = false;
     // Re-run price+entry filter now that all Tradier prices are loaded
     applyEntryFilter(window._lastTechMap||{}, window._lastFlowMap||{});
+    // Guarantee at least 3 cards visible — un-hide top cwrap- divs if filter over-pruned
+    const _cwraps = [...document.querySelectorAll('[id^="cwrap-"]')];
+    const _visible = _cwraps.filter(w => w.style.display !== 'none');
+    if (_visible.length < 3) {
+        const _hidden = _cwraps.filter(w => w.style.display === 'none');
+        _hidden.slice(0, 3 - _visible.length).forEach(w => { w.style.display = ''; });
+    }
+    
 }
 
 function enrichCardsWithOptionPrices(cardIds){
@@ -2695,7 +2703,7 @@ function applyEntryFilter(techMap, flowMap){
         const livePrices=opts.map(o=>{ const lp=o._livePrice; if(lp==null) return null; return typeof lp==='number'?lp:(lp.ask??lp.mid??null); }).filter(p=>p!=null&&p>0);
         if(livePrices.length){
             const minLive=Math.min(...livePrices);
-            if(minLive>3.00){
+            if(minLive>10.00){
                 const w=document.getElementById('cwrap-'+cardId);
                 if(w){ w.style.display='none'; console.warn('[price-filter] Hidden '+ticker+' — max price: $'+minLive.toFixed(2)); }
                 return;
